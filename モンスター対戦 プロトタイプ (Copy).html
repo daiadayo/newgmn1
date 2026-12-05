@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>モンスター対戦 プロトタイプ (Copy)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#f4f5f7;color:#1f2430;line-height:1.5}
+#app{max-width:860px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 4px}
+.sub{color:#666;margin:0 0 12px;font-size:14px}
+.formula{background:#fff8e1;border:1px solid #f0d98a;border-radius:8px;padding:8px 12px;font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card{background:#fff;border:2px solid #dde0e6;border-radius:10px;padding:8px 10px;position:relative}
+.card b{font-size:14px}
+.sel{cursor:pointer}
+.sel.on{border-color:#3b6cf6;background:#eef3ff}
+.badge{position:absolute;top:6px;right:8px;background:#3b6cf6;color:#fff;border-radius:999px;font-size:11px;padding:0 8px}
+.tag{font-size:12px;color:#777}
+.st{font-size:11px;color:#555;margin-top:2px}
+.panel{background:#fff;border:1px solid #dde0e6;border-radius:10px;padding:10px 12px;margin-top:10px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:6px;margin-top:8px}
+.chip{border:1px solid #dde0e6;border-radius:8px;padding:6px 8px;font-size:13px;display:block;cursor:pointer;background:#fafbfc}
+.chip small{display:block;color:#777;font-size:11px}
+.chip input{margin-right:6px}
+.chip.on{border-color:#3b6cf6;background:#eef3ff}
+.chip.dis{opacity:.45;cursor:not-allowed}
+.mp{color:#1971c2;font-weight:bold}
+.btn{border:0;background:#3b6cf6;color:#fff;border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer}
+.btn:hover{background:#2f59d1}
+.btn.sub2{background:#e6e8ee;color:#333}
+.btn.sub2:hover{background:#d8dbe3}
+.btn.big{display:block;width:100%;margin-top:14px;padding:12px;font-size:16px}
+.btn:disabled{background:#c5c9d3;color:#fff;cursor:not-allowed}
+.unit.dead{opacity:.35}
+.unit.tgt{border-color:#e8590c;cursor:pointer;box-shadow:0 0 0 3px #ffd8c2}
+.hpbar{height:8px;background:#e6e8ee;border-radius:99px;overflow:hidden;margin-top:4px}
+.hpbar i{display:block;height:100%;background:#2fb344}
+.mpbar{height:5px;background:#e6e8ee;border-radius:99px;overflow:hidden;margin-top:3px}
+.mpbar i{display:block;height:100%;background:#339af0}
+.hp{font-size:11px;color:#555}
+.bf{display:inline-block;font-size:10px;border-radius:4px;padding:0 4px;margin:2px 2px 0 0}
+.bf.up{background:#d3f9d8;color:#2b8a3e}
+.bf.down{background:#ffe3e3;color:#c92a2a}
+.side{font-size:12px;color:#777;margin:10px 0 4px}
+.cmds{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:8px}
+.cmds button{text-align:left}
+.cmds .grp{grid-column:1/-1;font-size:12px;color:#666;margin-top:4px;font-weight:bold}
+.cmds small{display:block;opacity:.9;font-size:11px;font-weight:normal}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#log{height:180px;overflow-y:auto;background:#1f2430;color:#e8eaf0;border-radius:10px;padding:8px 12px;font-size:13px;margin-top:10px}
+#log div{padding:1px 0}
+.res{font-size:18px;font-weight:bold;margin-bottom:6px}
+@media(max-width:520px){.grid{gap:6px}.card{padding:6px 7px}.cmds{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ============================================================
+   データ（ダミー）：ここを書き換えて遊べます
+   ダメージ = (攻撃力/2 − 守備力/4) × 技の倍率 ± ダメージ幅
+   ※魔法ダメージは「魔力」を攻撃力として計算
+   ============================================================ */
+const DMG_WIDTH=0.1;   // ダメージ幅：±10%
+
+const MONSTERS=[
+ {id:'A',name:'モンスターA',tag:'バランス型',hp:420,mp:60,atk:220,def:160,mag:200,spd:100},
+ {id:'B',name:'モンスターB',tag:'物理アタッカー',hp:380,mp:50,atk:300,def:140,mag:100,spd:120},
+ {id:'C',name:'モンスターC',tag:'タンク',hp:560,mp:40,atk:230,def:240,mag:100,spd:60},
+ {id:'D',name:'モンスターD',tag:'魔法型',hp:330,mp:90,atk:110,def:130,mag:320,spd:130},
+ {id:'E',name:'モンスターE',tag:'スピード型',hp:350,mp:50,atk:240,def:120,mag:140,spd:200},
+ {id:'F',name:'モンスターF',tag:'サポート型',hp:420,mp:80,atk:130,def:170,mag:260,spd:110}
+];
+
+/* 特技（わざ）＝効果(effects)の組み合わせ
+   target : enemy 敵単体 / allEnemies 敵全体 / ally 味方単体 / allAllies 味方全体 / self 自分
+   pri    : 行動順の優先度（大きいほど先に動く）
+   effects: 順番に処理される。to:'self' を付けた効果は使用者自身に、付けなければ target に効く
+     {k:'dmg',type:'phys'|'mag',rate:150}        … ダメージ（倍率%）
+     {k:'heal',rate:100}                          … 回復（魔力×倍率%）
+     {k:'stat',stat:'atk'|'def'|'spd',mult:1.5,turns:3}  … 能力変化（使ったターンを含めてNターン）
+     {k:'guard'}                                  … そのターン、受けるダメージ半減
+     {k:'cover',turns:1}                          … 単体攻撃をかばい、全体攻撃は全ヒットを自分が受ける           */
+const MOVES=[
+ {id:'phys_l',name:'ぶつり強',mp:10,target:'enemy',effects:[{k:'dmg',type:'phys',rate:250}]},
+ {id:'phys_a',name:'ぶつり全体',mp:8,target:'allEnemies',effects:[{k:'dmg',type:'phys',rate:100}]},
+ {id:'quick',name:'せんせいこうげき',mp:3,target:'enemy',pri:1,effects:[{k:'dmg',type:'phys',rate:80}]},
+ {id:'mag',name:'まほう',mp:4,target:'enemy',effects:[{k:'dmg',type:'mag',rate:150}]},
+ {id:'mag_l',name:'まほう強',mp:10,target:'enemy',effects:[{k:'dmg',type:'mag',rate:250}]},
+ {id:'tornado',name:'トルネード',mp:14,target:'allEnemies',effects:[{k:'dmg',type:'mag',rate:200}]},
+ {id:'heal',name:'かいふく',mp:5,target:'ally',effects:[{k:'heal',rate:100}]},
+ {id:'heal_a',name:'ぜんたいかいふく',mp:9,target:'allAllies',effects:[{k:'heal',rate:50}]},
+ {id:'atk_up',name:'こうげきアップ',mp:4,target:'ally',effects:[{k:'stat',stat:'atk',mult:1.5,turns:3}]},
+ {id:'def_up',name:'ぼうぎょアップ',mp:4,target:'ally',effects:[{k:'stat',stat:'def',mult:1.5,turns:3}]},
+ {id:'def_down',name:'ぼうぎょダウン',mp:4,target:'enemy',effects:[{k:'stat',stat:'def',mult:0.6,turns:3}]},
+ {id:'spd_down',name:'すばやさダウン',mp:4,target:'enemy',effects:[{k:'stat',stat:'spd',mult:0.6,turns:3}]},
+ /* 組み合わせ特技・サポート特技の例 */
+ {id:'nioh',name:'仁王立ち',mp:6,target:'self',pri:2,effects:[{k:'cover',turns:1}]},
+ {id:'break',name:'ぼうぎょ崩し斬り',mp:9,target:'enemy',effects:[{k:'stat',stat:'def',mult:0.6,turns:3},{k:'dmg',type:'phys',rate:120}]},
+ {id:'focus',name:'気合い斬り',mp:8,target:'enemy',effects:[{k:'stat',stat:'atk',mult:1.5,turns:3,to:'self'},{k:'dmg',type:'phys',rate:100}]}
+];
+/* 全モンスター共通で使える特技（スキルなしで使える） */
+const NORMAL={id:'normal',name:'通常攻撃',mp:0,target:'enemy',effects:[{k:'dmg',type:'phys',rate:100}]};
+const GUARD={id:'guard',name:'ぼうぎょ',mp:2,target:'self',pri:2,effects:[{k:'guard'}]};
+
+/* スキル＝特技のセット。モンスターはスキルを SKILL_SLOTS 個まで装備でき、
+   装備したスキルに入っている特技がすべて使える（スキル名はダミー） */
+const SKILL_SLOTS=3;
+const SKILLS=[
+ {id:'sage',name:'大賢者',moves:['mag_l','heal','heal_a']},
+ {id:'mage',name:'魔導士',moves:['mag','tornado','spd_down']},
+ {id:'paladin',name:'パラディン',moves:['nioh','def_up','atk_up']},
+ {id:'warrior',name:'バトルマスター',moves:['phys_l','phys_a','focus']},
+ {id:'ninja',name:'忍者',moves:['quick','break','def_down']}
+];
+/* 初期装備 */
+const PRESET={
+ A:['sage','mage','warrior'],
+ B:['warrior','ninja','paladin'],
+ C:['paladin','ninja','sage'],
+ D:['mage','sage','ninja'],
+ E:['ninja','warrior','mage'],
+ F:['sage','paladin','mage']
+};
+
+/* ============================================================ ロジック */
+const MV=Object.fromEntries(MOVES.map(m=>[m.id,m]));
+const SK=Object.fromEntries(SKILLS.map(s=>[s.id,s]));
+const MO=Object.fromEntries(MONSTERS.map(m=>[m.id,m]));
+const STN={atk:'攻撃力',def:'守備力',spd:'素早さ'};
+const STS={atk:'攻',def:'防',spd:'速'};
+const TGT={enemy:'敵単体',allEnemies:'敵全体',ally:'味方単体',allAllies:'味方全体',self:'自分'};
+const app=document.getElementById('app');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+function newPl(){ const loads={}; MONSTERS.forEach(m=>loads[m.id]=PRESET[m.id].slice()); return {sel:[],loads}; }
+/* mode: 'cpu' = CPUと対戦 / 'pvp' = 2人で対戦（1台を交互に回す）
+   builder: いま編成しているプレイヤー（'p'=プレイヤー1, 'e'=プレイヤー2） */
+const S={screen:'title',mode:'cpu',builder:'p',pl:{p:newPl(),e:newPl()},battle:null};
+
+function descOf(sk){
+ const parts=sk.effects.map(e=>{
+  if(e.k==='dmg') return `${e.type==='phys'?'物理':'魔法'}ダメージ${e.rate}%`;
+  if(e.k==='heal') return `回復(魔力×${e.rate}%)`;
+  if(e.k==='stat') return `${e.to==='self'?'自分の':''}${STN[e.stat]}×${e.mult}(${e.turns}T)`;
+  if(e.k==='guard') return '被ダメージ半減';
+  if(e.k==='cover') return `味方への単体攻撃と全体攻撃(全員ぶんのヒット)を自分が引き受ける(${e.turns}T)`;
+  return '';
+ });
+ return `${TGT[sk.target]}：${parts.join(' ＋ ')}${sk.pri>0?'（先制）':''}`;
+}
+function buildMoves(skillIds){
+ const out=[{...NORMAL,group:'共通'},{...GUARD,group:'共通'}],seen=new Set();
+ skillIds.forEach(sid=>SK[sid].moves.forEach(mid=>{
+  if(seen.has(mid)) return; seen.add(mid);
+  out.push({...MV[mid],group:SK[sid].name});
+ }));
+ return out;
+}
+function mkUnit(side,monId,skillIds,mode){
+ const m=MO[monId];
+ return {side,id:monId,name:m.name,label:mode==='pvp'?(side==='p'?'P1の':'P2の')+m.name:(side==='e'?'敵の':'')+m.name,
+  maxHp:m.hp,hp:m.hp,maxMp:m.mp,mp:m.mp,atk:m.atk,def:m.def,mag:m.mag,spd:m.spd,
+  skills:buildMoves(skillIds),
+  buffs:{},guard:false,cover:null};
+}
+const eff=(u,k)=>u[k]*(u.buffs[k]?u.buffs[k].m:1);
+const alive=a=>a.filter(u=>u.hp>0);
+const statLine=m=>`HP${m.hp} MP${m.mp} 攻${m.atk} 防${m.def} 魔${m.mag} 速${m.spd}`;
+
+function randomEnemy(){
+ const ids=MONSTERS.map(m=>m.id).sort(()=>Math.random()-.5).slice(0,3);
+ return ids.map(id=>mkUnit('e',id,SKILLS.map(x=>x.id).sort(()=>Math.random()-.5).slice(0,SKILL_SLOTS)));
+}
+
+/* ---------- 画面描画 ---------- */
+function render(){
+ app.innerHTML=S.screen==='title'?titleHTML():S.screen==='build'?buildHTML():S.screen==='buildHand'?buildHandHTML():battleHTML();
+ const lg=document.getElementById('log'); if(lg) lg.scrollTop=lg.scrollHeight;
+}
+function titleHTML(){
+ return `<h1>モンスター対戦 プロトタイプ</h1><p class="sub">遊び方を選んでください</p>
+ <button class="btn big" data-a="mode" data-v="cpu">CPUと対戦（1人用）</button>
+ <button class="btn big" data-a="mode" data-v="pvp">2人で対戦（1台のスマホを交互に回す）</button>
+ <div class="formula" style="margin-top:14px">2人対戦では、編成も行動の選択も、相手に見えないように「端末を渡してください」の画面を挟みます。</div>`;
+}
+function buildHandHTML(){
+ return `<h1>編成おわり</h1><div class="panel"><div class="res">プレイヤー2に端末を渡してください</div>
+ <p>プレイヤー1の編成は相手に見せません。</p><button class="btn big" data-a="buildHandOk">プレイヤー2の編成を始める</button></div>`;
+}
+function buildHTML(){
+ const P=S.pl[S.builder],pvp=S.mode==='pvp',who=pvp?(S.builder==='p'?'プレイヤー1':'プレイヤー2'):'';
+ let h=`<h1>${who?who+'の':''}編成</h1><p class="sub">① 3体選ぶ　② 各モンスターにスキルを3つまで装備する（スキルに入っている特技がすべて使えます。通常攻撃とぼうぎょは全員が使えます）　③ ${pvp&&S.builder==='p'?'プレイヤー2に交代':'バトル開始'}${pvp?'':'（敵はランダム編成）'}</p>`;
+ h+='<div class="formula">ダメージ ＝ (攻撃力 ÷ 2 − 守備力 ÷ 4) × 技の倍率 ± 10%　／　魔法は魔力を攻撃力として計算<br>MPはモンスターごとの共通ポイントで、特技を使うたびにその特技のMPを消費します。「3T」は使ったターンを含めて3ターンです。</div>';
+ h+='<div class="grid">'+MONSTERS.map(m=>{
+  const i=P.sel.indexOf(m.id);
+  return `<div class="card sel${i>=0?' on':''}" data-a="toggleMon" data-v="${m.id}"><b>${m.name}</b>${i>=0?`<span class="badge">${i+1}番目</span>`:''}<div class="tag">${m.tag}</div><div class="st">${statLine(m)}</div></div>`;
+ }).join('')+'</div>';
+ P.sel.forEach(id=>{
+  const m=MO[id],ls=P.loads[id];
+  h+=`<div class="panel"><b>${m.name}</b> のスキル（${ls.length}/${SKILL_SLOTS}）　<span class="st">${statLine(m)}</span><div class="chips">`+SKILLS.map(sk=>{
+   const on=ls.includes(sk.id),dis=!on&&ls.length>=SKILL_SLOTS;
+   return `<label class="chip${on?' on':''}${dis?' dis':''}"><input type="checkbox" data-a="toggleSkill" data-m="${id}" data-v="${sk.id}" ${on?'checked':''} ${dis?'disabled':''}><b>${sk.name}</b>`
+    +sk.moves.map(mid=>`<small><span class="mp">MP${MV[mid].mp}</span> ${MV[mid].name}：${descOf(MV[mid])}</small>`).join('')+'</label>';
+  }).join('')+'</div></div>';
+ });
+ const ok=P.sel.length===3;
+ const label=!ok?`モンスターを3体選んでください（${P.sel.length}/3）`:(pvp&&S.builder==='p'?'プレイヤー2の編成へ（端末を渡す）':'バトル開始');
+ h+=`<button class="btn big" data-a="start" ${ok?'':'disabled'}>${label}</button>`;
+ h+='<div class="row"><button class="btn sub2" data-a="toTitle">← 遊び方の選択へ</button></div>';
+ return h;
+}
+function unitCard(u,tgt,idx){
+ const hpPct=Math.round(u.hp/u.maxHp*100),mpPct=Math.round(u.mp/u.maxMp*100);
+ const bf=Object.entries(u.buffs).map(([k,b])=>`<span class="bf ${b.m>1?'up':'down'}">${STS[k]}${b.m>1?'↑':'↓'}${b.t}</span>`).join('')
+  +(u.guard?'<span class="bf up">防御中</span>':'')+(u.cover?'<span class="bf up">かばう</span>':'');
+ return `<div class="card unit${u.hp<=0?' dead':''}${tgt?' tgt':''}" ${tgt?`data-a="target" data-v="${idx}"`:''}>
+  <b>${u.name}</b><div class="hpbar"><i style="width:${hpPct}%"></i></div>
+  <div class="hp">HP ${u.hp}/${u.maxHp}</div>
+  <div class="mpbar"><i style="width:${mpPct}%"></i></div><div class="hp">MP ${u.mp}/${u.maxMp}</div>${bf}
+  <div class="st">攻${Math.floor(eff(u,'atk'))} 防${Math.floor(eff(u,'def'))} 魔${u.mag} 速${Math.floor(eff(u,'spd'))}</div></div>`;
+}
+function battleHTML(){
+ const B=S.battle,pvp=B.mode==='pvp',opp=B.cmdr==='p'?'e':'p',my=B[B.cmdr],op=B[opp];
+ let tgt=null;
+ if(B.pend!=null&&!B.handoff){ tgt=my[B.cur].skills[B.pend].target==='enemy'?'top':'bottom'; }
+ const num=c=>c==='p'?1:2;
+ const topName=pvp?`プレイヤー${num(opp)}のチーム`:'敵チーム';
+ const botName=pvp?`プレイヤー${num(B.cmdr)}のチーム`:'味方チーム';
+ let h=`<h1>バトル　ターン${B.turn}</h1>`;
+ h+=`<div class="side">${topName}</div><div class="grid">`+op.map((u,i)=>unitCard(u,tgt==='top'&&u.hp>0,i)).join('')+'</div>';
+ h+=`<div class="side">${botName}</div><div class="grid">`+my.map((u,i)=>unitCard(u,tgt==='bottom'&&u.hp>0,i)).join('')+'</div>';
+ h+=cmdPanel();
+ h+='<div id="log">'+B.log.slice(-60).map(l=>`<div>${l}</div>`).join('')+'</div>';
+ return h;
+}
+function cmdPanel(){
+ const B=S.battle,pvp=B.mode==='pvp';
+ if(B.over){
+  const msg=pvp?`プレイヤー${B.over==='p'?1:2}の勝利！`:(B.over==='p'?'勝利！':'敗北…');
+  return `<div class="panel"><div class="res">${msg}</div><div class="row"><button class="btn" data-a="rematch">同じ編成でもう一度</button><button class="btn sub2" data-a="toBuild">編成に戻る</button></div></div>`;
+ }
+ if(B.busy) return '<div class="panel">行動中…</div>';
+ if(B.handoff){
+  const n=B.handoff==='p'?1:2;
+  return `<div class="panel"><div class="res">プレイヤー${n}に端末を渡してください</div><p>相手は画面を見ないでください。</p><button class="btn big" data-a="handoffOk">プレイヤー${n}の番を始める（ターン${B.turn}）</button></div>`;
+ }
+ const my=B[B.cmdr],u=my[B.cur],who=pvp?`プレイヤー${B.cmdr==='p'?1:2}：`:'';
+ if(B.pend!=null){
+  const sk=u.skills[B.pend];
+  return `<div class="panel">${who}<b>${u.name}</b>の「${sk.name}」：対象を選んでください（光っているカードをタップ）<div class="row"><button class="btn sub2" data-a="cancelPend">戻る</button></div></div>`;
+ }
+ let h=`<div class="panel">${who}<b>${u.name}</b> の行動を選んでください（${B.cmds.length-B.cmdStart+1}/${alive(my).length}）　<span class="mp">MP ${u.mp}/${u.maxMp}</span><div class="cmds">`;
+ let lastG=null;
+ u.skills.forEach((s,i)=>{
+  if(s.group!==lastG){ h+=`<div class="grp">${s.group==='共通'?'共通の特技':'スキル「'+s.group+'」'}</div>`; lastG=s.group; }
+  h+=`<button class="btn" data-a="skill" data-v="${i}" ${u.mp<s.mp?'disabled':''}>${s.name}　MP${s.mp}<small>${descOf(s)}</small></button>`;
+ });
+ h+='</div>';
+ if(B.cmds.length>B.cmdStart) h+='<div class="row"><button class="btn sub2" data-a="undo">ひとつ前に戻る</button></div>';
+ return h+'</div>';
+}
+
+/* ---------- 操作 ---------- */
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-a]'); if(!el||el.disabled) return;
+ const a=el.dataset.a,v=el.dataset.v;
+ if(a==='mode'){ S.mode=v; S.builder='p'; S.screen='build'; render(); }
+ else if(a==='toTitle'){ S.screen='title'; S.builder='p'; render(); }
+ else if(a==='toggleMon'){
+  const P=S.pl[S.builder],i=P.sel.indexOf(v);
+  if(i>=0) P.sel.splice(i,1); else if(P.sel.length<3) P.sel.push(v);
+  render();
+ }else if(a==='toggleSkill'){
+  const ls=S.pl[S.builder].loads[el.dataset.m],i=ls.indexOf(v);
+  if(i>=0) ls.splice(i,1); else if(ls.length<SKILL_SLOTS) ls.push(v);
+  render();
+ }else if(a==='start'){
+  if(S.mode==='pvp'&&S.builder==='p'){ S.screen='buildHand'; render(); } else startBattle();
+ }
+ else if(a==='buildHandOk'){ S.builder='e'; S.screen='build'; render(); }
+ else if(a==='rematch'){ startBattle(); }
+ else if(a==='toBuild'){ S.builder='p'; S.screen='build'; render(); }
+ else if(a==='handoffOk'){ S.battle.handoff=null; render(); }
+ else if(a==='skill'){
+  const B=S.battle,u=B[B.cmdr][B.cur],sk=u.skills[+v];
+  if(u.mp<sk.mp) return;
+  if(sk.target==='enemy'||sk.target==='ally'){ B.pend=+v; render(); }
+  else commit(+v,null);
+ }else if(a==='target'){
+  const B=S.battle,sk=B[B.cmdr][B.cur].skills[B.pend],opp=B.cmdr==='p'?'e':'p';
+  commit(B.pend,B[sk.target==='enemy'?opp:B.cmdr][+v]);
+ }else if(a==='cancelPend'){ S.battle.pend=null; render(); }
+ else if(a==='undo'){
+  const B=S.battle,c=B.cmds.pop(); B.cur=B[B.cmdr].indexOf(c.actor); B.pend=null; render();
+ }
+});
+
+function startBattle(){
+ const pvp=S.mode==='pvp';
+ S.screen='battle';
+ S.battle={mode:S.mode,
+  p:S.pl.p.sel.map(id=>mkUnit('p',id,S.pl.p.loads[id],S.mode)),
+  e:pvp?S.pl.e.sel.map(id=>mkUnit('e',id,S.pl.e.loads[id],S.mode)):randomEnemy(),
+  cmds:[],cmdStart:0,cmdr:'p',cur:0,pend:null,handoff:pvp?'p':null,
+  log:['バトル開始！'],busy:false,turn:1,over:null};
+ render();
+}
+function commit(si,target){
+ const B=S.battle,my=B[B.cmdr],u=my[B.cur];
+ B.cmds.push({actor:u,si,target}); B.pend=null;
+ const next=my.findIndex((x,i)=>i>B.cur&&x.hp>0);
+ if(next>=0){ B.cur=next; render(); return; }
+ if(B.mode==='pvp'&&B.cmdr==='p'){
+  B.cmdr='e'; B.cmdStart=B.cmds.length; B.cur=B.e.findIndex(x=>x.hp>0); B.handoff='e'; render();
+ }else runTurn();
+}
+
+/* ---------- 戦闘処理 ---------- */
+function enemyChoose(u){
+ const B=S.battle,foes=alive(B.p),mates=alive(B.e);
+ const hurt=mates.some(m=>m.hp/m.maxHp<0.6);
+ const cand=u.skills.map((s,i)=>({s,i})).filter(({s})=>u.mp>=s.mp&&(!s.effects.some(e=>e.k==='heal')||hurt));
+ const {s,i}=rnd(cand);
+ let target=null;
+ if(s.target==='enemy') target=rnd(foes);
+ else if(s.target==='ally') target=s.effects.some(e=>e.k==='heal')?mates.reduce((a,b)=>a.hp/a.maxHp<=b.hp/b.maxHp?a:b):rnd(mates);
+ return {actor:u,si:i,target};
+}
+function log(t){ S.battle.log.push(t); }
+function resolveTargets(a,sk){
+ const B=S.battle,foes=a.actor.side==='p'?B.e:B.p,mates=a.actor.side==='p'?B.p:B.e;
+ switch(sk.target){
+  case 'enemy':{
+   let t=a.target&&a.target.hp>0?a.target:rnd(alive(foes));
+   const c=alive(foes).find(x=>x.cover&&x!==t);
+   if(c){ log(`　${c.label}が${t.label}をかばった！`); t=c; }
+   return [t];
+  }
+  case 'ally': return [a.target&&a.target.hp>0?a.target:rnd(alive(mates))];
+  case 'allEnemies':{
+   const ts=alive(foes),c=ts.find(x=>x.cover);
+   if(c){ log(`　${c.label}が全体攻撃を一身に引き受ける！`); return ts.map(()=>c); }
+   return ts;
+  }
+  case 'allAllies': return alive(mates);
+  default: return [a.actor];
+ }
+}
+function execute(a){
+ const u=a.actor,sk=u.skills[a.si];
+ if(u.mp<sk.mp){ log(`${u.label}はMPが足りない！`); return; }
+ u.mp-=sk.mp;
+ log(`${u.label}の${sk.name}！`);
+ const main=resolveTargets(a,sk);
+ for(const e of sk.effects){
+  const targets=e.to==='self'?[u]:(e.k==='dmg'?main:[...new Set(main)]);
+  for(const t of targets){
+   if(!t||t.hp<=0) continue;
+   if(e.k==='dmg'){
+    const A=e.type==='phys'?eff(u,'atk'):u.mag;
+    const base=A/2-eff(t,'def')/4;
+    let d=Math.round(base*e.rate/100*(1+(Math.random()*2-1)*DMG_WIDTH));
+    d=Math.max(1,d);
+    if(t.guard) d=Math.max(1,Math.floor(d/2));
+    t.hp=Math.max(0,t.hp-d);
+    log(`　${t.label}に${d}のダメージ！`+(t.hp===0?` ${t.label}は倒れた`:''));
+   }else if(e.k==='heal'){
+    const h=Math.floor(u.mag*e.rate/100),before=t.hp;
+    t.hp=Math.min(t.maxHp,t.hp+h);
+    log(`　${t.label}のHPが${t.hp-before}回復`);
+   }else if(e.k==='stat'){
+    t.buffs[e.stat]={m:e.mult,t:e.turns};
+    log(`　${t.label}の${STN[e.stat]}が${e.mult>1?'上がった':'下がった'}`);
+   }else if(e.k==='guard'){
+    t.guard=true; log(`　${t.label}は身を守っている`);
+   }else if(e.k==='cover'){
+    t.cover={t:e.turns}; log(`　${t.label}は味方をかばう構え`);
+   }
+  }
+ }
+}
+function checkEnd(){
+ const B=S.battle;
+ const pvp=B.mode==='pvp';
+ if(!alive(B.e).length){ B.over='p'; log(pvp?'プレイヤー1の勝ち！':'敵を全滅させた！'); return true; }
+ if(!alive(B.p).length){ B.over='e'; log(pvp?'プレイヤー2の勝ち！':'味方が全滅した…'); return true; }
+ return false;
+}
+async function runTurn(){
+ const B=S.battle; B.busy=true; render();
+ const acts=B.cmds.slice();
+ if(B.mode==='cpu') alive(B.e).forEach(u=>acts.push(enemyChoose(u)));
+ acts.forEach(a=>{ a.pri=a.actor.skills[a.si].pri||0; a.spd=eff(a.actor,'spd')+Math.random(); });
+ acts.sort((x,y)=>y.pri-x.pri||y.spd-x.spd);
+ log(`--- ターン${B.turn} ---`);
+ for(const a of acts){
+  if(a.actor.hp<=0) continue;
+  execute(a); render(); await sleep(650);
+  if(checkEnd()){ B.busy=false; render(); return; }
+ }
+ [...B.p,...B.e].forEach(u=>{
+  u.guard=false;
+  for(const k of Object.keys(u.buffs)){ if(--u.buffs[k].t<=0) delete u.buffs[k]; }
+  if(u.cover&&--u.cover.t<=0) u.cover=null;
+ });
+ if(B.turn>=40){
+  const r=l=>alive(l).reduce((x,u)=>x+u.hp,0)/l.reduce((x,u)=>x+u.maxHp,0);
+  log('40ターン経過：残りHP割合で判定'); B.over=r(B.p)>=r(B.e)?'p':'e'; B.busy=false; render(); return;
+ }
+ B.turn++; B.cmds=[]; B.cmdStart=0; B.cmdr='p'; B.pend=null; B.busy=false;
+ B.handoff=B.mode==='pvp'?'p':null;
+ B.cur=B.p.findIndex(u=>u.hp>0);
+ render();
+}
+render();
+</script>
+</body>
+</html>
